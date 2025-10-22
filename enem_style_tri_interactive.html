@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simulador Interativo ENEM - TRI (6º Ano / Iniciantes)</title>
+  <style>
+    /* Minimal, clean styling */
+    :root{--bg:#f6f8fb;--card:#ffffff;--accent:#0b72ff;--muted:#6b7280}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;margin:0;background:var(--bg);color:#0f172a}
+    .container{max-width:920px;margin:32px auto;padding:20px}
+    header{display:flex;align-items:center;gap:16px}
+    h1{margin:0;font-size:1.25rem}
+    .card{background:var(--card);border-radius:12px;padding:18px;box-shadow:0 6px 18px rgba(12,16,35,0.06);}
+    .row{display:flex;gap:12px;align-items:center}
+    .meta{font-size:0.9rem;color:var(--muted)}
+    .question{margin-top:12px}
+    .options{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+    .opt{padding:10px;border-radius:8px;border:1px solid #e6e9ef;background:#fff;cursor:pointer}
+    .opt.selected{border-color:var(--accent);box-shadow:0 4px 12px rgba(11,114,255,0.08)}
+    .opt.correct{background:#ecffef;border-color:#1f9d3a}
+    .opt.wrong{background:#fff0f0;border-color:#ff5a5a}
+    .btn{display:inline-block;padding:8px 12px;border-radius:8px;background:var(--accent);color:#fff;border:none;cursor:pointer}
+    .small{font-size:0.85rem;color:var(--muted)}
+    footer{margin-top:18px;display:flex;gap:8px;align-items:center}
+    pre{background:#0f172a;color:#fff;padding:12px;border-radius:8px;overflow:auto}
+    .explain{margin-top:12px;padding:12px;border-radius:8px;background:#f8fafc;border:1px solid #e6eef9}
+    .stats{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+    .pill{background:#f1f5f9;padding:8px;border-radius:999px;font-weight:600}
+    .legend{font-size:0.85rem;color:var(--muted);margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="row">
+      <div class="card" style="flex:1">
+        <h1>Simulador Interativo — Questões no estilo ENEM / Vestibular (com TRI)</h1>
+        <p class="meta">Questões adaptativas: cada item tem parâmetros TRI (a,b,c). O sistema estima sua habilidade (θ) e escolhe a próxima questão com dificuldade próxima a θ.</p>
+      </div>
+    </header>
+
+    <section class="card" id="app" style="margin-top:18px">
+      <div class="row">
+        <div style="flex:1">
+          <div class="small">Questão <span id="qIndex">1</span> de <span id="qTotal">6</span></div>
+          <div class="question"><strong id="prompt">Carregando...</strong></div>
+        </div>
+        <div style="width:260px;text-align:right">
+          <div class="pill">θ estimado: <span id="theta">0.00</span></div>
+          <div class="legend">Nível: <span id="level">Intermediário</span></div>
+          <div class="stats">
+            <div class="pill">Itens respondidos: <span id="answered">0</span></div>
+            <div class="pill">Acertos: <span id="correct">0</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="options" id="options"></div>
+
+      <footer>
+        <button class="btn" id="submitBtn">Confirmar resposta</button>
+        <button class="btn" id="skipBtn" style="background:#94a3b8">Pular questão</button>
+        <button class="btn" id="resetBtn" style="background:#f97316">Reiniciar</button>
+      </footer>
+
+      <div id="feedbackArea"></div>
+    </section>
+
+    <section class="card" style="margin-top:18px">
+      <h3>Como funciona (breve):</h3>
+      <ul>
+        <li>Cada item tem três parâmetros TRI: <strong>a</strong> (discriminação), <strong>b</strong> (dificuldade) e <strong>c</strong> (chance de acerto ao acaso).</li>
+        <li>Usamos o modelo logístico 3PL para calcular a probabilidade de acerto: P(θ) = c + (1-c) / (1 + e^{-a(θ-b)}).</li>
+        <li>Após cada resposta, atualizamos a estimativa de θ por máxima verossimilhança (iterativo) e escolhemos o próximo item cuja <em>b</em> esteja mais próximo de θ.</li>
+      </ul>
+    </section>
+
+  </div>
+
+<script>
+// ----- Banco de questões (original, estilo ENEM/vestibular; evita reprodução direta de provas) -----
+const items = [
+  {
+    id: 'Q1',
+    prompt: 'Leia o trecho e responda: "Ao entrar na sala, Ana percebeu o cheiro de bolo; lembrou-se da avó e sorriu." Qual elemento textual está em destaque nesse trecho?',
+    options: [
+      {key:'A', text:'Ação (algo que acontece).', feedback:'A ação existe, mas o trecho valoriza mais sensações e memória.'},
+      {key:'B', text:'Descrição sensorial (odor).', feedback:'Correto! O cheiro de bolo é um dado sensorial que ativa lembranças.'},
+      {key:'C', text:'Argumento lógico.', feedback:'Não há defesa de tese — trata-se de uma cena descritiva.'},
+      {key:'D', text:'Instrução (ordem).', feedback:'Não há imperativos ou ordens no trecho.'}
+    ],
+    answer: 'B',
+    explainIfWrong: 'O texto usa a descrição sensorial (olfato) para evocar uma lembrança; essa técnica é comum em textos descritivos e narrativos.',
+    // TRI parameters (a,b,c)
+    a: 1.1, b: -0.5, c: 0.15
+  },
+  {
+    id: 'Q2',
+    prompt: 'Uma notícia apresenta fatos e fontes e busca informar. Qual característica abaixo NÃO é típica de uma notícia?',
+    options:[
+      {key:'A', text:'Uso de fatos verificados.', feedback:'Uso de fatos é típico de notícia.'},
+      {key:'B', text:'Linguagem subjetiva e persuasiva sem evidências.', feedback:'Correto — opinião sem provas não é característica principal de notícia.'},
+      {key:'C', text:'Citação de fontes.', feedback:'Citação de fontes é típica.'},
+      {key:'D', text:'Estrutura com lide (o mais importante primeiro).', feedback:'Também típica.'}
+    ],
+    answer:'B',
+    explainIfWrong:'Notícias buscam isenção e apresentação de fatos; linguagem altamente subjetiva é característica de editoriais/opinião.',
+    a:1.3, b:0.2, c:0.12
+  },
+  {
+    id: 'Q3',
+    prompt: 'Na matemática básica: Se uma caixa tem 3 bolas vermelhas e 2 azuis, qual a probabilidade de retirar uma vermelha ao acaso?',
+    options:[
+      {key:'A', text:'2/5 = 0.4', feedback:'Resposta errada: você calculou a probabilidade das azuis.'},
+      {key:'B', text:'3/5 = 0.6', feedback:'Correto! São 3 vermelhas entre 5 bolas.'},
+      {key:'C', text:'1/2 = 0.5', feedback:'Resposta incorreta: divideu ao meio sem considerar totais.'},
+      {key:'D', text:'3/2 = 1.5', feedback:'Impossível: probabilidades não podem ser maiores que 1.'}
+    ],
+    answer:'B',
+    explainIfWrong:'Há 3 bolas vermelhas de um total de 5 (3+2), então P = 3/5 = 0,6.',
+    a:1.6, b:-0.2, c:0.08
+  },
+  {
+    id: 'Q4',
+    prompt: 'Ciências — Qual processo permite que plantas transformem luz em alimento?',
+    options:[
+      {key:'A', text:'Fotossíntese', feedback:'Correto — é a transformação de luz em energia química.'},
+      {key:'B', text:'Respiração', feedback:'A respiração libera energia, não capta luz.'},
+      {key:'C', text:'Digestão', feedback:'Digestão é de animais; plantas usam fotossíntese.'},
+      {key:'D', text:'Transpiração', feedback:'Transpiração é perda de água pela planta.'}
+    ],
+    answer:'A',
+    explainIfWrong:'A fotossíntese converte energia luminosa em energia química (açúcares), fundamental para autotrofia das plantas.',
+    a:1.4, b:0.1, c:0.1
+  },
+  {
+    id: 'Q5',
+    prompt: 'Interpretação: Num poema, o eu-lírico fala sobre a cidade sendo “um coração que pulsa”. Isso é um exemplo de:',
+    options:[
+      {key:'A', text:'Metáfora', feedback:'Correto — é uma comparação indireta que dá outra qualidade à cidade.'},
+      {key:'B', text:'Descrição literal', feedback:'Não é literal; é figura de linguagem.'},
+      {key:'C', text:'Argumento científico', feedback:'Poema não apresenta argumento científico aqui.'},
+      {key:'D', text:'Instrução', feedback:'Não há ordem.'}
+    ],
+    answer:'A',
+    explainIfWrong:'Metáforas atribuem características a algo para ampliar sentido, muito comum em poesias e textos literários.',
+    a:1.2, b:0.6, c:0.15
+  },
+  {
+    id: 'Q6',
+    prompt: 'Gramática: Em "Os meninos chutaram a bola", qual é o sujeito da oração?',
+    options:[
+      {key:'A', text:'Os meninos', feedback:'Correto — sujeito simples que pratica a ação.'},
+      {key:'B', text:'chutaram', feedback:'"Chutaram" é o verbo (predicado).'},
+      {key:'C', text:'a bola', feedback:'"A bola" é o complemento (objeto direto).'},
+      {key:'D', text:'nenhum', feedback:'Há sujeito: "Os meninos".'}
+    ],
+    answer:'A',
+    explainIfWrong:'O sujeito é o termo que pratica a ação; aqui são "os meninos".',
+    a:1.5, b:0.0, c:0.1
+  }
+];
+
+let state = {
+  theta: 0.0, // habilidade inicial
+  answered: 0,
+  correct: 0,
+  remaining: [...items],
+  current: null,
+  history: []
+};
+
+// 3PL model
+function prob3pl(theta, item){
+  const {a,b,c} = item;
+  const exp = Math.exp(-a*(theta - b));
+  return c + (1 - c) / (1 + exp);
+}
+
+// Log-likelihood and derivative for MLE (sum over items)
+function logLikelihoodDerivatives(theta, history){
+  let L = 0, dL = 0, d2L = 0;
+  for(const h of history){
+    const P = prob3pl(theta, h.item);
+    const a = h.item.a;
+    // derivative of P wrt theta: dP = a*(1-c)*(exp(-a(theta-b)))/((1+exp(-a(theta-b)))^2)
+    const expTerm = Math.exp(-a*(theta - h.item.b));
+    const denom = (1 + expTerm);
+    const dP = a*(1 - h.item.c) * (expTerm) / (denom*denom);
+    // For log-likelihood of binary response X (0/1): l = X*lnP + (1-X)*ln(1-P)
+    const X = h.correct ? 1 : 0;
+    L += X * Math.log(P) + (1 - X) * Math.log(1 - P);
+    dL += (X - P) * (dP / (P*(1-P)) ) * (P*(1-P)); // simplifies to (X-P)*dP/(P*(1-P)) * P*(1-P) => (X-P)*dP
+    // second derivative approximation (neglecting higher complexity) approximate by -dP^2/(P*(1-P))
+    d2L += - dP*dP / (P*(1-P));
+  }
+  return {L,dL,d2L};
+}
+
+function updateTheta(history){
+  if(history.length === 0) return state.theta;
+  // Newton-Raphson iterations
+  let theta = state.theta;
+  for(let i=0;i<12;i++){
+    const {dL,d2L} = logLikelihoodDerivatives(theta, history);
+    if(Math.abs(dL) < 1e-4) break;
+    // ensure non-zero second derivative
+    const step = dL / (d2L || -1e-3);
+    theta -= step;
+    if(theta > 4) theta = 4;
+    if(theta < -4) theta = -4;
+  }
+  state.theta = Math.round(theta*100)/100;
+  return state.theta;
+}
+
+function pickNextItem(){
+  // Choose item with b closest to current theta among remaining
+  if(state.remaining.length === 0) return null;
+  const sorted = [...state.remaining].sort((x,y)=> Math.abs(x.b - state.theta) - Math.abs(y.b - state.theta));
+  return sorted[0];
+}
+
+function renderCurrent(){
+  const item = state.current;
+  document.getElementById('qIndex').textContent = state.answered + 1;
+  document.getElementById('qTotal').textContent = items.length;
+  document.getElementById('prompt').textContent = item.prompt;
+  const optionsDiv = document.getElementById('options');
+  optionsDiv.innerHTML = '';
+  for(const opt of item.options){
+    const div = document.createElement('div');
+    div.className = 'opt';
+    div.dataset.key = opt.key;
+    div.innerHTML = `<strong>${opt.key}.</strong> ${opt.text}`;
+    div.addEventListener('click', ()=>{
+      // unselect others
+      [...optionsDiv.children].forEach(c=>c.classList.remove('selected'));
+      div.classList.add('selected');
+    });
+    optionsDiv.appendChild(div);
+  }
+  document.getElementById('feedbackArea').innerHTML = '';
+  updateSidebar();
+}
+
+function updateSidebar(){
+  document.getElementById('theta').textContent = state.theta.toFixed(2);
+  document.getElementById('answered').textContent = state.answered;
+  document.getElementById('correct').textContent = state.correct;
+  const level = state.theta < -1 ? 'Iniciante' : (state.theta < 1 ? 'Intermediário' : 'Avançado');
+  document.getElementById('level').textContent = level;
+}
+
+function showFeedback(item, selectedKey){
+  const correctKey = item.answer;
+  const fb = document.getElementById('feedbackArea');
+  const chosen = selectedKey;
+  const isCorrect = chosen === correctKey;
+  const area = document.createElement('div');
+  area.className = 'explain';
+  if(isCorrect){
+    area.innerHTML = `<strong>Acertou ✓</strong><div class="small">Boa! Explicação: ${item.options.find(o=>o.key===chosen).feedback}</div>`;
+  } else {
+    // try to show targeted feedback for the chosen option (if exists)
+    const chosenOpt = item.options.find(o=>o.key===chosen);
+    const chosenFb = chosenOpt ? chosenOpt.feedback : '';
+    area.innerHTML = `<strong>Resposta incorreta ✗</strong><div class="small" style="margin-top:8px">${chosenFb}</div><div class="small" style="margin-top:8px"><em>Por que a resposta correta é ${correctKey}?</em> ${item.explainIfWrong}</div>`;
+  }
+  fb.appendChild(area);
+}
+
+function markOptionsForResult(item, selectedKey){
+  const opts = document.querySelectorAll('.opt');
+  opts.forEach(o=>{
+    const k = o.dataset.key;
+    o.classList.remove('correct','wrong','selected');
+    if(k === item.answer) o.classList.add('correct');
+    if(selectedKey && k === selectedKey && selectedKey !== item.answer) o.classList.add('wrong');
+  });
+}
+
+function nextStep(selectedKey, skipped=false){
+  const item = state.current;
+  const isCorrect = (!skipped && selectedKey === item.answer);
+  // record history
+  state.history.push({item, selectedKey, correct: isCorrect});
+  state.answered += 1;
+  if(isCorrect) state.correct +=1;
+  // remove current item from remaining
+  state.remaining = state.remaining.filter(it=>it.id !== item.id);
+  // update theta using history
+  updateTheta(state.history);
+  // show feedback
+  if(!skipped){
+    showFeedback(item, selectedKey);
+    markOptionsForResult(item, selectedKey);
+  } else {
+    const fb = document.getElementById('feedbackArea');
+    const area = document.createElement('div');
+    area.className = 'explain';
+    area.innerHTML = `<strong>Questão pulada</strong><div class="small" style="margin-top:8px">A resposta correta seria <strong>${item.answer}</strong>. ${item.explainIfWrong}</div>`;
+    fb.appendChild(area);
+    markOptionsForResult(item, null);
+  }
+  updateSidebar();
+
+  // small delay before next question to let student read feedback
+  setTimeout(()=>{
+    if(state.remaining.length === 0 || state.answered >= items.length){
+      finishTest();
+      return;
+    }
+    state.current = pickNextItem();
+    renderCurrent();
+  }, 900);
+}
+
+function finishTest(){
+  const area = document.getElementById('feedbackArea');
+  const summary = document.createElement('div');
+  summary.className = 'explain';
+  summary.innerHTML = `<h3>Simulado concluído</h3>
+    <p class="small">Itens respondidos: ${state.answered} — Acertos: ${state.correct}</p>
+    <p class="small">Estimativa de habilidade (θ): <strong>${state.theta.toFixed(2)}</strong></p>
+    <p class="small">Interpretação rápida: ${state.theta < -1 ? 'Nível Iniciante' : (state.theta < 1 ? 'Nível Intermediário' : 'Nível Avançado')}</p>
+    <p class="small">Histórico de respostas (item: sua escolha → correto?):</p>
+    <pre>${state.history.map(h=>`${h.item.id}: ${h.selectedKey || '—'} → ${h.correct? '✓':'✗'}`).join('\n')}</pre>
+    <div class="small">Dica: revise os itens incorretos e tente novamente para refinar sua estimativa θ.</div>
+  `;
+  area.innerHTML = '';
+  area.appendChild(summary);
+}
+
+// Controls
+document.getElementById('submitBtn').addEventListener('click', ()=>{
+  const opts = document.querySelectorAll('.opt');
+  const sel = [...opts].find(o=>o.classList.contains('selected'));
+  if(!sel){
+    alert('Selecione uma opção antes de confirmar.');
+    return;
+  }
+  const key = sel.dataset.key;
+  // disable clicking until next
+  [...opts].forEach(o=>o.style.pointerEvents='none');
+  nextStep(key);
+});
+
+document.getElementById('skipBtn').addEventListener('click', ()=>{
+  const opts = document.querySelectorAll('.opt');
+  // disable clicking
+  [...opts].forEach(o=>o.style.pointerEvents='none');
+  nextStep(null, true);
+});
+
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  if(!confirm('Reiniciar o simulado?')) return;
+  state = {theta:0, answered:0, correct:0, remaining:[...items], current:null, history:[]};
+  state.current = pickNextItem();
+  renderCurrent();
+});
+
+// Init
+state.current = pickNextItem();
+renderCurrent();
+
+</script>
+</body>
+</html>
